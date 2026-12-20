@@ -129,6 +129,8 @@ SERPER_API_KEY=your_serper_api_key
 
 # Server
 PORT=10000
+# Set to the number of reverse proxies in production (e.g. 1 on Render) so rate limiting sees real client IPs
+# TRUST_PROXY=1
 ```
 
 #### 3️⃣ Frontend Setup

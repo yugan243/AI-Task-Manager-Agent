@@ -3,12 +3,19 @@ const { getSessionHistory, addMessage, createSession, getSessionOwner } = requir
 const supabase = require('../config/supabaseClient');
 const { HumanMessage, AIMessage, SystemMessage } = require("@langchain/core/messages");
 
+const MAX_MESSAGE_LENGTH = 2000;
+const GENERIC_ERROR = "Something went wrong. Please try again.";
+
 
 const handleChat = async (req, res) => {
     const { message, sessionId } = req.body;
 
     if (!sessionId || !message) {
         return res.status(400).json({'error': "SessionID and message are required."});
+    }
+
+    if (typeof message !== 'string' || message.length > MAX_MESSAGE_LENGTH) {
+        return res.status(400).json({'error': `Message must be text of at most ${MAX_MESSAGE_LENGTH} characters.`});
     }
 
     try {
@@ -105,7 +112,7 @@ const handleChat = async (req, res) => {
 
     } catch (err) {
         console.error("Controller Error:", err);
-        return res.status(500).json({ 'error': err.message });
+        return res.status(500).json({ 'error': GENERIC_ERROR });
     }
 }
 
@@ -116,7 +123,8 @@ const startSession = async (req, res) => {
         const session = await createSession(userId, "New Chat");
         res.status(200).json(session);
     } catch (err) {
-        res.status(500).json({'error': err.message});
+        console.error("Create Session Error:", err);
+        res.status(500).json({'error': GENERIC_ERROR});
     }
 }
 
@@ -152,7 +160,7 @@ const getSessionMessages = async (req, res) => {
         res.json(history);
     } catch (error) {
         console.error("Fetch History Error:", error);
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: GENERIC_ERROR });
     }
 };
 

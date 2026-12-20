@@ -11,9 +11,12 @@ const mockSupabase = {
     order: jest.fn().mockResolvedValue({ data: [], error: null }),
     auth: {
         // 'valid-token' belongs to user-123; anything else is rejected
-        getUser: jest.fn(async (token) => token === 'valid-token'
-            ? { data: { user: { id: 'user-123' } }, error: null }
-            : { data: { user: null }, error: new Error('invalid token') })
+        getUser: jest.fn(async (token) => {
+            const users = { 'valid-token': 'user-123', 'spammer-token': 'user-456' };
+            return users[token]
+                ? { data: { user: { id: users[token] } }, error: null }
+                : { data: { user: null }, error: new Error('invalid token') };
+        })
     },
 };
 jest.mock('../config/supabaseClient', () => mockSupabase);
@@ -29,7 +32,7 @@ jest.mock('../models/chatModel', () => ({
     addMessage: jest.fn().mockResolvedValue({ id: 1, content: "ok" }),
     createSession: jest.fn().mockResolvedValue({ id: "test-session", title: "Test Chat" }),
     // 'test-session' belongs to user-123, 'other-session' belongs to someone else
-    getSessionOwner: jest.fn(async (id) => id === 'test-session' ? 'user-123' : id === 'other-session' ? 'user-999' : null)
+    getSessionOwner: jest.fn(async (id) => ({ 'test-session': 'user-123', 'other-session': 'user-999', 'spam-session': 'user-456' })[id] || null)
 }));
 
 const app = require('../server');
@@ -94,7 +97,8 @@ describe('POST /chat Advanced Scenarios', () => {
             });
 
         expect(res.statusCode).toEqual(500);
-        expect(res.body.error).toBe("Rate Limit Exceeded");
+        // Internal error details must not leak to the client
+        expect(res.body.error).toBe("Something went wrong. Please try again.");
     });
 });
 
@@ -149,5 +153,36 @@ describe('Authentication & ownership', () => {
             .set('Authorization', 'Bearer valid-token')
             .send({ userId: 'user-999', sessionId: 'test-session', message: 'Hi' });
         expect(generateAIResponse).toHaveBeenCalledWith(expect.any(Array), 'user-123');
+    });
+});
+
+describe('Abuse protection', () => {
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        generateAIResponse.mockResolvedValue("ok");
+    });
+
+    it('rejects messages that are too long', async () => {
+        const res = await request(app)
+            .post('/chat')
+            .set('Authorization', 'Bearer valid-token')
+            .send({ sessionId: 'test-session', message: 'a'.repeat(2001) });
+        expect(res.statusCode).toEqual(400);
+        expect(generateAIResponse).not.toHaveBeenCalled();
+    });
+
+    it('rate limits a user who sends too many chat messages', async () => {
+        const send = () => request(app)
+            .post('/chat')
+            .set('Authorization', 'Bearer spammer-token')
+            .send({ sessionId: 'spam-session', message: 'spam' });
+
+        for (let i = 0; i < 10; i++) {
+            expect((await send()).statusCode).toEqual(200);
+        }
+        const res = await send();
+        expect(res.statusCode).toEqual(429);
+        expect(generateAIResponse).toHaveBeenCalledTimes(10);
     });
 });

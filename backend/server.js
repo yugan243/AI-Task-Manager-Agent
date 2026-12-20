@@ -4,6 +4,7 @@ const app = express();
 
 const chatController = require('./controllers/chatController');
 const { requireAuth } = require('./middleware/auth');
+const { ipLimiter, chatLimiter } = require('./middleware/rateLimit');
 const { deleteTask, toggleTaskCompletion } = require('./tools/taskTools');
 
 const PORT = process.env.PORT || 10000;
@@ -13,9 +14,15 @@ const corsOptions = {
   credentials: true
 };
 
-app.use(cors(corsOptions));
+// Behind a reverse proxy (Render, Railway, Nginx...) set TRUST_PROXY to the
+// number of proxies so rate limiting sees the real client IP.
+if (process.env.TRUST_PROXY) {
+    app.set('trust proxy', Number(process.env.TRUST_PROXY));
+}
 
-app.use(express.json());
+app.use(cors(corsOptions));
+app.use(ipLimiter);
+app.use(express.json({ limit: '50kb' }));
 
 app.get('/', (req, res) => {
     console.log('Hello AI world!');
@@ -32,7 +39,7 @@ app.post('/sessions', requireAuth, chatController.startSession);
 app.get('/sessions/:sessionId/messages', requireAuth, chatController.getSessionMessages);
 
 // Send a message
-app.post('/chat', requireAuth, chatController.handleChat);
+app.post('/chat', requireAuth, chatLimiter, chatController.handleChat);
 
 // get the tasks list
 app.get('/tasks', requireAuth, chatController.getTasks);
@@ -45,7 +52,8 @@ app.delete('/tasks/:id', requireAuth, async (req, res) => {
         await deleteTask(req.user.id, id);
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error("Task Update Error:", error);
+        res.status(500).json({ error: "Could not update the task." });
     }
 });
 
@@ -58,7 +66,8 @@ app.patch('/tasks/:id/toggle', requireAuth, async (req, res) => {
         await toggleTaskCompletion(req.user.id, id, currentStatus);
         res.json({ success: true });
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error("Task Update Error:", error);
+        res.status(500).json({ error: "Could not update the task." });
     }
 });
 
