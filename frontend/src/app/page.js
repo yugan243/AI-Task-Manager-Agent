@@ -173,7 +173,7 @@ export default function Home() {
 
   const handleSocialLogin = async (provider) => {
     const { error } = await supabase.auth.signInWithOAuth({
-      provider: provider, options: { redirectTo: `${window.location.origin}/auth/callback` }
+      provider: provider, options: { redirectTo: window.location.origin }
     });
     if (error) alert(`Login failed: ${error.message}`);
   };
@@ -184,7 +184,7 @@ export default function Home() {
     const { error } = await supabase.auth.signInWithOtp({ 
       email: emailInput,
       options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`
+        emailRedirectTo: window.location.origin
       } 
     });
     if (error) {
