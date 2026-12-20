@@ -115,11 +115,14 @@ Create `.env` file:
 
 ```env
 # Supabase
+# Use the Project URL (https://<ref>.supabase.co), not the /rest/v1/ endpoint
 SUPABASE_URL=your_supabase_project_url
-SUPABASE_KEY=your_supabase_anon_key
+# Secret (service role) key. Never expose it to the frontend
+SUPABASE_KEY=your_supabase_secret_key
 
 # Google AI
-GOOGLE_API_KEY=your_google_gemini_api_key
+# One or more Gemini keys, comma-separated (rotated on rate limits)
+GOOGLE_API_KEY_POOL=key1,key2
 
 # Search (Serper)
 SERPER_API_KEY=your_serper_api_key
@@ -180,6 +183,10 @@ CREATE INDEX idx_tasks_user ON tasks(user_id);
 CREATE INDEX idx_sessions_user ON chat_sessions(user_id);
 CREATE INDEX idx_messages_session ON messages(session_id);
 ```
+
+Then enable Row Level Security by running [`supabase/rls_policies.sql`](supabase/rls_policies.sql) in the same SQL Editor. This stops anyone with the public anon key from reading other users' data.
+
+> **Auth model:** the frontend sends the user's Supabase access token as `Authorization: Bearer <token>`. The backend verifies it and takes the user ID from the token, never from the request body.
 
 #### 5️⃣ Run the Application
 
