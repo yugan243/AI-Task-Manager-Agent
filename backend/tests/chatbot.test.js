@@ -152,7 +152,7 @@ describe('Authentication & ownership', () => {
             .post('/chat')
             .set('Authorization', 'Bearer valid-token')
             .send({ userId: 'user-999', sessionId: 'test-session', message: 'Hi' });
-        expect(generateAIResponse).toHaveBeenCalledWith(expect.any(Array), 'user-123');
+        expect(generateAIResponse).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ userId: 'user-123' }));
     });
 });
 
@@ -184,5 +184,37 @@ describe('Abuse protection', () => {
         const res = await send();
         expect(res.statusCode).toEqual(429);
         expect(generateAIResponse).toHaveBeenCalledTimes(10);
+    });
+});
+
+describe('Time zones', () => {
+    const { resolveTimeZone } = require('../controllers/chatController');
+    const { buildSystemPrompt } = require('../prompts/systemPrompt');
+
+    it('accepts a valid IANA time zone', () => {
+        expect(resolveTimeZone('Asia/Colombo')).toBe('Asia/Colombo');
+    });
+
+    it('falls back to UTC for invalid or missing time zones', () => {
+        expect(resolveTimeZone('Mars/Olympus')).toBe('UTC');
+        expect(resolveTimeZone(undefined)).toBe('UTC');
+        expect(resolveTimeZone(42)).toBe('UTC');
+    });
+
+    it("puts the user's local date and time in the system prompt", () => {
+        // 2026-12-20 22:00 UTC is already Monday 21 Dec, 03:30 in Colombo
+        const prompt = buildSystemPrompt({ timeZone: 'Asia/Colombo', date: new Date('2026-12-20T22:00:00Z') });
+        expect(prompt).toContain('Monday, December 21, 2026');
+        expect(prompt).toContain('03:30');
+        expect(prompt).toContain('Asia/Colombo');
+    });
+
+    it("passes the client's time zone to the agent", async () => {
+        generateAIResponse.mockResolvedValue("ok");
+        await request(app)
+            .post('/chat')
+            .set('Authorization', 'Bearer valid-token')
+            .send({ sessionId: 'test-session', message: 'Hi', timeZone: 'Asia/Colombo' });
+        expect(generateAIResponse).toHaveBeenLastCalledWith(expect.any(Array), { userId: 'user-123', timeZone: 'Asia/Colombo' });
     });
 });

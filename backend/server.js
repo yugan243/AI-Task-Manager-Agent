@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const app = express();
@@ -60,11 +61,10 @@ app.delete('/tasks/:id', requireAuth, async (req, res) => {
 // toggle a specific task on completion
 app.patch('/tasks/:id/toggle', requireAuth, async (req, res) => {
     const { id } = req.params;
-    const { currentStatus } = req.body;
 
     try {
-        await toggleTaskCompletion(req.user.id, id, currentStatus);
-        res.json({ success: true });
+        const isCompleted = await toggleTaskCompletion(req.user.id, id);
+        res.json({ success: true, is_completed: isCompleted });
     } catch (error) {
         console.error("Task Update Error:", error);
         res.status(500).json({ error: "Could not update the task." });

@@ -1,9 +1,8 @@
-const { task } = require('@langchain/langgraph');
 const supabase = require('../config/supabaseClient');
 
 
 // Tool 1: Add a task 
-const addTask = async (userId, taskContent, dueDate=null) => {
+const addTask = async (userId, taskContent, dueDate = null, timeZone = 'UTC') => {
     console.log('Using the tool: addTask');
     const newTask = {
         user_id: userId,
@@ -25,7 +24,7 @@ const addTask = async (userId, taskContent, dueDate=null) => {
     
     // Formatting the output message
     const dateInfo = data.due_date 
-        ? ` (Due: ${new Date(data.due_date).toLocaleString()})` 
+        ? ` (Due: ${new Date(data.due_date).toLocaleString('en-US', { timeZone })})` 
         : '';
 
     return  `Task added: "${data.content}"${dateInfo} (ID: ${data.id})`;
@@ -33,7 +32,7 @@ const addTask = async (userId, taskContent, dueDate=null) => {
 
 
 // Tool 2: Listing pending tasks
-const listTasks = async (userId) => {
+const listTasks = async (userId, timeZone = 'UTC') => {
     console.log('Using the tool: listTasks');
     const { data, error } = await supabase
                                         .from('tasks')
@@ -45,12 +44,12 @@ const listTasks = async (userId) => {
     if (error) throw error;
 
     if (data.length === 0) {
-        return 'Youhave no pending tasks.';
+        return 'You have no pending tasks.';
     }
 
     return data.map(t => {
         const dateStr = t.due_date 
-            ? ` [Due: ${new Date(t.due_date).toLocaleDateString()}]` 
+            ? ` [Due: ${new Date(t.due_date).toLocaleString('en-US', { timeZone })}]` 
             : '';
         return `- [${t.id}] ${t.content} ${dateStr}`;
     }).join("\n");
@@ -88,15 +87,24 @@ const deleteTask = async (userId, taskId) => {
 };
 
 // Toggle task status (True <-> False)
-const toggleTaskCompletion = async (userId, taskId, currentStatus) => {
+// Reads the current status from the database instead of trusting the client.
+const toggleTaskCompletion = async (userId, taskId) => {
+    const { data: task, error: fetchError } = await supabase
+                                    .from('tasks')
+                                    .select('is_completed')
+                                    .eq('id', taskId)
+                                    .eq('user_id', userId)
+                                    .single();
+    if (fetchError || !task) throw new Error(`Task ${taskId} not found.`);
+
     const { error } = await supabase
                                     .from('tasks')
-                                    .update({ is_completed: !currentStatus })
+                                    .update({ is_completed: !task.is_completed })
                                     .eq('id', taskId)
                                     .eq('user_id', userId);
     if (error) throw error;
-    return true;
-}
+    return !task.is_completed;
+};
 
 
 module.exports = { addTask, listTasks, completeTask, deleteTask, toggleTaskCompletion };

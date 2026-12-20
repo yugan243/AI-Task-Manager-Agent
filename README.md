@@ -131,6 +131,8 @@ SERPER_API_KEY=your_serper_api_key
 PORT=10000
 # Set to the number of reverse proxies in production (e.g. 1 on Render) so rate limiting sees real client IPs
 # TRUST_PROXY=1
+# Fallback time zone when the browser does not send one (IANA name)
+# DEFAULT_TIME_ZONE=UTC
 ```
 
 #### 3️⃣ Frontend Setup

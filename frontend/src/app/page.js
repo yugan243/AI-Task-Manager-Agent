@@ -6,25 +6,25 @@ import { supabase } from "@/lib/supabaseClient";
 import api from "@/lib/api";
 
 // --- 1. COMPONENT: Ambient Typewriter Overlay (With Intro) ---
+const INTRO_MESSAGE = "JARVIS, the AI powered Task Manager Agent.";
+
+const LEFT_PHRASES = [
+  "Initializing Core Systems...",
+  "Syncing Cloud Database...",
+  "Encrypting Session Data...",
+  "Optimizing Task Matrix...",
+  "System Integrity: 100%..."
+];
+
+const RIGHT_PHRASES = [
+  "Welcome back, Operator.",
+  "Ready to organize your chaos.",
+  "Focus mode: Standby.",
+  "Awaiting your command.",
+  "Let's get things done."
+];
+
 const TypewriterOverlay = () => {
-  const introMessage = "JARVIS, the AI powered Task Manager Agent.";
-
-  const leftPhrases = [
-    "Initializing Core Systems...",
-    "Syncing Cloud Database...",
-    "Encrypting Session Data...",
-    "Optimizing Task Matrix...",
-    "System Integrity: 100%..."
-  ];
-
-  const rightPhrases = [
-    "Welcome back, Operator.",
-    "Ready to organize your chaos.",
-    "Focus mode: Standby.",
-    "Awaiting your command.",
-    "Let's get things done."
-  ];
-
   const [text, setText] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
   const [loopNum, setLoopNum] = useState(0);
@@ -39,9 +39,9 @@ const TypewriterOverlay = () => {
       let fullText = "";
       
       if (isIntro) {
-        fullText = introMessage;
+        fullText = INTRO_MESSAGE;
       } else {
-        const currentPhrases = activeSide === "left" ? leftPhrases : rightPhrases;
+        const currentPhrases = activeSide === "left" ? LEFT_PHRASES : RIGHT_PHRASES;
         const i = loopNum % currentPhrases.length;
         fullText = currentPhrases[i];
       }
@@ -139,31 +139,14 @@ export default function Home() {
 
   useEffect(() => scrollToBottom(), [messages, isLoading]);
 
-  useEffect(() => {
-    document.body.style.overflow = "hidden";
-    const checkUser = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) handleUserAuthenticated(session.user);
-    };
-    checkUser();
-    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session) handleUserAuthenticated(session.user);
-      else { setIsLoggedIn(false); setUser(null); setMessages([]); setTasks([]); }
-    });
-    return () => {
-      authListener.subscription.unsubscribe();
-      document.body.style.overflow = "auto";
-    };
-  }, []);
-
   const handleUserAuthenticated = (currentUser) => {
     setUser(currentUser);
     setIsLoggedIn(true);
     initSession(currentUser.id);
-    fetchTasks(currentUser.id);
+    fetchTasks();
   };
 
-  const fetchTasks = async (currentUserId) => {
+  const fetchTasks = async () => {
     try {
       const res = await api.get("/tasks");
       setTasks(res.data);
@@ -222,6 +205,28 @@ export default function Home() {
     } catch (error) { localStorage.removeItem(`session_${currentUserId}`); }
   };
 
+  // Load the user's session and tasks once they are signed in.
+  // onAuthStateChange also fires INITIAL_SESSION on page load, so no separate getSession() check is needed.
+  useEffect(() => {
+    document.body.style.overflow = "hidden";
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!session) {
+        setIsLoggedIn(false); setUser(null); setMessages([]); setTasks([]);
+        return;
+      }
+      if (event === "INITIAL_SESSION" || event === "SIGNED_IN") {
+        // Defer so Supabase calls made by the handlers don't run inside this callback (avoids an auth lock deadlock).
+        setTimeout(() => handleUserAuthenticated(session.user), 0);
+      }
+    });
+    return () => {
+      authListener.subscription.unsubscribe();
+      document.body.style.overflow = "auto";
+    };
+    // Runs once on mount; the handlers only use state setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!input.trim() || !sessionId) return;
@@ -231,10 +236,12 @@ export default function Home() {
     setIsLoading(true);
     try {
       const res = await api.post("/chat", {
-        sessionId: sessionId, message: userMessage.content
+        sessionId: sessionId,
+        message: userMessage.content,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
       });
       setMessages(prev => [...prev, { role: "assistant", content: res.data.response }]);
-      fetchTasks(user.id);
+      fetchTasks();
     } catch (error) { setMessages(prev => [...prev, { role: "assistant", content: "⚠️ Connection Error" }]); } 
     finally { setIsLoading(false); }
   };
@@ -244,8 +251,8 @@ export default function Home() {
     if (!task) return;
     try {
       setTasks(tasks.map(t => t.id === taskId ? { ...t, is_completed: !task.is_completed } : t));
-      await api.patch(`/tasks/${taskId}/toggle`, { currentStatus: task.is_completed });
-    } catch (error) { fetchTasks(user.id); }
+      await api.patch(`/tasks/${taskId}/toggle`);
+    } catch (error) { fetchTasks(); }
   };
 
   const deleteTask = async (taskId) => {
@@ -253,7 +260,7 @@ export default function Home() {
     try {
       setTasks(tasks.filter(t => t.id !== taskId));
       await api.delete(`/tasks/${taskId}`);
-    } catch (error) { fetchTasks(user.id); }
+    } catch (error) { fetchTasks(); }
   };
 
   const getDisplayName = () => {
