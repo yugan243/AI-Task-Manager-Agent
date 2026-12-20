@@ -1,9 +1,9 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
-import axios from "axios";
 import { Send, Sparkles, UserCircle, LogOut, ArrowLeft, Mail, CheckCircle2 } from "lucide-react";
 import TaskSidebar from "@/components/TaskSidebar";
 import { supabase } from "@/lib/supabaseClient";
+import api from "@/lib/api";
 
 // --- 1. COMPONENT: Ambient Typewriter Overlay (With Intro) ---
 const TypewriterOverlay = () => {
@@ -126,7 +126,6 @@ export default function Home() {
   const [magicLinkSent, setMagicLinkSent] = useState(false);
 
   const chatContainerRef = useRef(null);
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
   const scrollToBottom = () => {
     if (chatContainerRef.current) {
@@ -166,7 +165,7 @@ export default function Home() {
 
   const fetchTasks = async (currentUserId) => {
     try {
-      const res = await axios.get(`${API_URL}/tasks?userId=${currentUserId}`);
+      const res = await api.get("/tasks");
       setTasks(res.data);
     } catch (error) { console.error("Fetch tasks failed:", error); }
   };
@@ -206,12 +205,12 @@ export default function Home() {
     try {
       let savedSessionId = localStorage.getItem(`session_${currentUserId}`);
       if (!savedSessionId) {
-        const res = await axios.post(`${API_URL}/sessions`, { userId: currentUserId });
+        const res = await api.post("/sessions");
         savedSessionId = res.data.id;
         localStorage.setItem(`session_${currentUserId}`, savedSessionId);
       }
       setSessionId(savedSessionId);
-      const historyRes = await axios.get(`${API_URL}/sessions/${savedSessionId}/messages`);
+      const historyRes = await api.get(`/sessions/${savedSessionId}/messages`);
       
       // If no history, keep empty for Hero Section
       if (historyRes.data && historyRes.data.length > 0) {
@@ -231,8 +230,8 @@ export default function Home() {
     setInput("");
     setIsLoading(true);
     try {
-      const res = await axios.post(`${API_URL}/chat`, {
-        userId: user.id, sessionId: sessionId, message: userMessage.content
+      const res = await api.post("/chat", {
+        sessionId: sessionId, message: userMessage.content
       });
       setMessages(prev => [...prev, { role: "assistant", content: res.data.response }]);
       fetchTasks(user.id);
@@ -245,7 +244,7 @@ export default function Home() {
     if (!task) return;
     try {
       setTasks(tasks.map(t => t.id === taskId ? { ...t, is_completed: !task.is_completed } : t));
-      await axios.patch(`${API_URL}/tasks/${taskId}/toggle`, { userId: user.id, currentStatus: task.is_completed });
+      await api.patch(`/tasks/${taskId}/toggle`, { currentStatus: task.is_completed });
     } catch (error) { fetchTasks(user.id); }
   };
 
@@ -253,7 +252,7 @@ export default function Home() {
     if (!confirm("Delete permanently?")) return;
     try {
       setTasks(tasks.filter(t => t.id !== taskId));
-      await axios.delete(`${API_URL}/tasks/${taskId}`, { data: { userId: user.id } });
+      await api.delete(`/tasks/${taskId}`);
     } catch (error) { fetchTasks(user.id); }
   };
 
