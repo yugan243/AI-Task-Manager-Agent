@@ -41,4 +41,15 @@ const getSessionHistory = async (sessionId, limit=20) => {
     return history;
 }
 
-module.exports = { createSession, addMessage, getSessionHistory };
+// 4. Get the owner of a session (null if it does not exist)
+const getSessionOwner = async (sessionId) => {
+    const { data, error } = await supabase
+                                          .from('chat_sessions')
+                                          .select('user_id')
+                                          .eq('id', sessionId)
+                                          .single();
+    if (error || !data) return null;
+    return data.user_id;
+}
+
+module.exports = { createSession, addMessage, getSessionHistory, getSessionOwner };

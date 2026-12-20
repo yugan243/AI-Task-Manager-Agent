@@ -1,5 +1,5 @@
 const { generateAIResponse } = require('../tools/chatbot');
-const { getSessionHistory, addMessage, createSession } = require('../models/chatModel');
+const { getSessionHistory, addMessage, createSession, getSessionOwner } = require('../models/chatModel');
 const supabase = require('../config/supabaseClient');
 const { HumanMessage, AIMessage, SystemMessage } = require("@langchain/core/messages");
 
@@ -12,18 +12,13 @@ const handleChat = async (req, res) => {
     }
 
     try {
-        // Verify session a& get user ID
-        const {data: sessionData, error: sessionError } = await supabase
-                                                                        .from('chat_sessions')
-                                                                        .select('user_id')
-                                                                        .eq('id', sessionId)
-                                                                        .single();
-        
-        if (sessionError || !sessionData) {
+        // Verify the session belongs to the authenticated user
+        const userId = req.user.id;
+        const ownerId = await getSessionOwner(sessionId);
+
+        if (ownerId !== userId) {
             return res.status(404).json({ error: "Session not found. Please start a new chat."});
         }
-
-        const userId = sessionData.user_id;
 
         // Fetch History
         const rawHistory = await getSessionHistory(sessionId, 20);
@@ -99,8 +94,8 @@ const handleChat = async (req, res) => {
 
         // Save & respond
         
-        await addMessage(sessionId, 'user', message),
-        await addMessage(sessionId, 'assistant', aiReply)
+        await addMessage(sessionId, 'user', message);
+        await addMessage(sessionId, 'assistant', aiReply);
         
 
         res.status(200).json({
@@ -115,8 +110,7 @@ const handleChat = async (req, res) => {
 }
 
 const startSession = async (req, res) => {
-    const { userId } = req.body;
-    if (!userId) return res.status(400).json({'error': "UserId is required."});
+    const userId = req.user.id;
 
     try {
         const session = await createSession(userId, "New Chat");
@@ -127,8 +121,7 @@ const startSession = async (req, res) => {
 }
 
 const getTasks =  async (req, res) => {
-    const { userId } = req.query;
-    if (!userId) return res.status(400).json({ error: "UserId is required." });
+    const userId = req.user.id;
 
     try {
         const { data, error } = await supabase
@@ -145,4 +138,22 @@ const getTasks =  async (req, res) => {
 };
 
 
-module.exports = { handleChat, startSession, getTasks };
+const getSessionMessages = async (req, res) => {
+    const { sessionId } = req.params;
+
+    try {
+        const ownerId = await getSessionOwner(sessionId);
+        if (ownerId !== req.user.id) {
+            return res.status(404).json({ error: "Session not found." });
+        }
+
+        // passing 100 as limit so the user sees more history than the AI
+        const history = await getSessionHistory(sessionId, 100);
+        res.json(history);
+    } catch (error) {
+        console.error("Fetch History Error:", error);
+        res.status(500).json({ error: error.message });
+    }
+};
+
+module.exports = { handleChat, startSession, getTasks, getSessionMessages };

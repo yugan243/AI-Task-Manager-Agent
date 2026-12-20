@@ -8,6 +8,13 @@ const mockSupabase = {
     single: jest.fn().mockResolvedValue({ data: { user_id: 'user-123' }, error: null }),
     insert: jest.fn().mockReturnThis(),
     update: jest.fn().mockReturnThis(),
+    order: jest.fn().mockResolvedValue({ data: [], error: null }),
+    auth: {
+        // 'valid-token' belongs to user-123; anything else is rejected
+        getUser: jest.fn(async (token) => token === 'valid-token'
+            ? { data: { user: { id: 'user-123' } }, error: null }
+            : { data: { user: null }, error: new Error('invalid token') })
+    },
 };
 jest.mock('../config/supabaseClient', () => mockSupabase);
 
@@ -20,7 +27,9 @@ jest.mock('../tools/chatbot', () => ({
 jest.mock('../models/chatModel', () => ({
     getSessionHistory: jest.fn().mockResolvedValue([]),
     addMessage: jest.fn().mockResolvedValue({ id: 1, content: "ok" }),
-    createSession: jest.fn().mockResolvedValue({ id: "test-session", title: "Test Chat" })
+    createSession: jest.fn().mockResolvedValue({ id: "test-session", title: "Test Chat" }),
+    // 'test-session' belongs to user-123, 'other-session' belongs to someone else
+    getSessionOwner: jest.fn(async (id) => id === 'test-session' ? 'user-123' : id === 'other-session' ? 'user-999' : null)
 }));
 
 const app = require('../server');
@@ -41,8 +50,8 @@ describe('POST /chat Advanced Scenarios', () => {
 
         const res = await request(app)
             .post('/chat')
+            .set('Authorization', 'Bearer valid-token')
             .send({
-                userId: 'user-123',
                 sessionId: 'test-session',
                 message: 'Hi there'
             });
@@ -61,8 +70,8 @@ describe('POST /chat Advanced Scenarios', () => {
 
         const res = await request(app)
             .post('/chat')
+            .set('Authorization', 'Bearer valid-token')
             .send({
-                userId: 'user-123',
                 sessionId: 'test-session',
                 message: 'Add task to buy milk'
             });
@@ -78,13 +87,67 @@ describe('POST /chat Advanced Scenarios', () => {
 
         const res = await request(app)
             .post('/chat')
+            .set('Authorization', 'Bearer valid-token')
             .send({
-                userId: 'user-123',
                 sessionId: 'test-session',
                 message: 'Crash me'
             });
 
         expect(res.statusCode).toEqual(500);
         expect(res.body.error).toBe("Rate Limit Exceeded");
+    });
+});
+
+describe('Authentication & ownership', () => {
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        generateAIResponse.mockResolvedValue("ok");
+    });
+
+    it('rejects requests without a token', async () => {
+        const res = await request(app).post('/chat').send({ sessionId: 'test-session', message: 'Hi' });
+        expect(res.statusCode).toEqual(401);
+        expect(generateAIResponse).not.toHaveBeenCalled();
+    });
+
+    it('rejects requests with an invalid token', async () => {
+        const res = await request(app)
+            .get('/tasks')
+            .set('Authorization', 'Bearer forged-token');
+        expect(res.statusCode).toEqual(401);
+    });
+
+    it("does not let a user chat in someone else's session", async () => {
+        const res = await request(app)
+            .post('/chat')
+            .set('Authorization', 'Bearer valid-token')
+            .send({ sessionId: 'other-session', message: 'Hi' });
+        expect(res.statusCode).toEqual(404);
+        expect(generateAIResponse).not.toHaveBeenCalled();
+    });
+
+    it("does not let a user read someone else's chat history", async () => {
+        const res = await request(app)
+            .get('/sessions/other-session/messages')
+            .set('Authorization', 'Bearer valid-token');
+        expect(res.statusCode).toEqual(404);
+    });
+
+    it('ignores a userId sent by the client and uses the token user', async () => {
+        const res = await request(app)
+            .get('/tasks?userId=user-999')
+            .set('Authorization', 'Bearer valid-token');
+        expect(res.statusCode).toEqual(200);
+        expect(mockSupabase.eq).toHaveBeenCalledWith('user_id', 'user-123');
+        expect(mockSupabase.eq).not.toHaveBeenCalledWith('user_id', 'user-999');
+    });
+
+    it('passes the token user to the AI agent', async () => {
+        await request(app)
+            .post('/chat')
+            .set('Authorization', 'Bearer valid-token')
+            .send({ userId: 'user-999', sessionId: 'test-session', message: 'Hi' });
+        expect(generateAIResponse).toHaveBeenCalledWith(expect.any(Array), 'user-123');
     });
 });
