@@ -1,4 +1,4 @@
-const dotenv = require('dotenv').config();
+require('dotenv').config();
 
 // 1. Load Keys
 const rawKeys = process.env.GOOGLE_API_KEY_POOL || "";

@@ -1,5 +1,3 @@
-require('dotenv').config();
-
 const searchInternet = async (query) => {
     console.log("Searching for:", query);
     try {
